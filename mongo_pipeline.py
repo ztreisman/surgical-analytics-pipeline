@@ -15,7 +15,6 @@ To use local MongoDB:
 
 import json
 import os
-from datetime import datetime
 from collections import defaultdict
 import pymongo
 from pymongo import MongoClient
@@ -54,20 +53,35 @@ def ingest(procedures, collection):
 
 
 # ── Queries ───────────────────────────────────────────────────────────────────
-def q1_procedures_by_institution(collection, institution):
-    """How many procedures per institution, and what types?"""
-    results = list(collection.find(
-        {"institution": institution},
-        {"_id": 0, "procedure_type": 1, "date": 1, "surgeon_id": 1,
-         "metrics.efficiency_score": 1}
-    ))
-    print(f"\nQ1: Procedures at {institution}: {len(results)}")
-    types = defaultdict(int)
+def q1_procedures_by_institution(collection):
+    """How many procedures per institution, broken down by procedure type?"""
+    pipeline = [
+        {"$group": {
+            "_id": {
+                "institution": "$institution",
+                "procedure_type": "$procedure_type"
+            },
+            "count": {"$sum": 1},
+            "mean_efficiency": {"$avg": "$metrics.efficiency_score"}
+        }},
+        {"$sort": {"_id.institution": 1, "_id.procedure_type": 1}}
+    ]
+    results = list(collection.aggregate(pipeline))
+
+    # Group by institution for display
+    by_institution = defaultdict(list)
     for r in results:
-        types[r["procedure_type"]] += 1
-    for t, n in sorted(types.items()):
-        print(f"  {t}: {n}")
-    return results
+        by_institution[r["_id"]["institution"]].append(
+            (r["_id"]["procedure_type"], r["count"], r["mean_efficiency"])
+        )
+
+    print("\nQ1: Procedure counts by institution and type:")
+    for institution in sorted(by_institution):
+        total = sum(n for _, n, _ in by_institution[institution])
+        print(f"  {institution} (n={total}):")
+        for proc_type, n, eff in by_institution[institution]:
+            print(f"    {proc_type}: {n} (mean efficiency={eff:.1f})")
+    return by_institution
 
 
 def q2_complication_rate_by_surgeon(collection):
@@ -167,7 +181,7 @@ def q5_data_quality_check(collection):
         {"$group": {
             "_id": "$procedure_type",
             "mean_duration": {"$avg": "$duration_minutes"},
-            "stddev_duration": {"$stdDevPop": "$duration_minutes"}
+            "stddev_duration": {"$stdDevSamp": "$duration_minutes"}
         }}
     ]
     stats = {r["_id"]: r for r in collection.aggregate(pipeline)}
@@ -208,7 +222,7 @@ if __name__ == "__main__":
     ingest(procedures, collection)
 
     # Run queries
-    q1_procedures_by_institution(collection, "UCSF")
+    q1_procedures_by_institution(collection)
     q2_complication_rate_by_surgeon(collection)
     q3_tool_frequency_by_phase(collection, "EEA")
     q4_efficiency_distribution(collection)
