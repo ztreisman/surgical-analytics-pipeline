@@ -20,6 +20,7 @@ import os
 import io
 import csv
 import statistics
+from collections import defaultdict
 from datetime import datetime
 import boto3
 from botocore.exceptions import ClientError
@@ -85,7 +86,6 @@ def compute_surgeon_summary(procedures):
     Compute per-surgeon summary statistics.
     Mirrors the kind of caregiver-level analysis done in the MIMIC project.
     """
-    from collections import defaultdict
     surgeon_data = defaultdict(lambda: {
         "procedures": [], "efficiency_scores": [],
         "complications": 0, "institutions": set()
@@ -123,7 +123,6 @@ def compute_phase_tool_matrix(procedures, procedure_type="EEA"):
     Useful for understanding instrument usage patterns — directly relevant
     to SDSC tool detection and phase recognition work.
     """
-    from collections import defaultdict
     matrix = defaultdict(lambda: defaultdict(int))
     total_frames = defaultdict(int)
 
