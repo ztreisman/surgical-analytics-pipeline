@@ -20,8 +20,13 @@ TOOLS = [
     "Monopolar Electrocautery", "Tissue Shaver"
 ]
 PHASES = ["Opening", "Approach", "Resection", "Hemostasis", "Closure"]
-COMPLICATIONS = [None, None, None, None,  # 80% no complication
-                 "CSF Leak", "Bleeding", "Infection"]
+COMPLICATIONS = [None, "CSF Leak", "Bleeding", "Infection"]
+
+# Assign surgeons to institutions (4 surgeons per institution)
+SURGEON_ASSIGNMENTS = {
+    surgeon: INSTITUTIONS[i // 4]
+    for i, surgeon in enumerate(SURGEONS)
+}
 
 
 def random_date(start_year=2022, end_year=2025):
@@ -31,10 +36,9 @@ def random_date(start_year=2022, end_year=2025):
     return (start + datetime.timedelta(days=random.randint(0, delta.days))).isoformat()
 
 
-def generate_frame_annotations(n_frames, phase):
+def generate_frame_annotations(n_frames, phase, phase_duration_sec):
     """Generate tool annotations for a sample of frames in a phase."""
     frames = []
-    # Each phase has a characteristic tool distribution
     phase_tools = {
         "Opening":    ["Suction", "Monopolar Electrocautery"],
         "Approach":   ["Suction", "Drill", "Rhoton Dissector"],
@@ -44,8 +48,11 @@ def generate_frame_annotations(n_frames, phase):
     }
     primary_tools = phase_tools.get(phase, ["Suction"])
 
-    for i in range(n_frames):
-        # Sample 1-3 tools per frame, biased toward phase-appropriate tools
+    # Sample random timestamps within the phase, then sort
+    timestamps = sorted(random.uniform(0, phase_duration_sec) 
+                       for _ in range(n_frames))
+
+    for i, ts in enumerate(timestamps):
         n_tools = random.choices([1, 2, 3], weights=[0.4, 0.4, 0.2])[0]
         pool = primary_tools + random.sample(
             [t for t in TOOLS if t not in primary_tools],
@@ -54,7 +61,7 @@ def generate_frame_annotations(n_frames, phase):
         frame_tools = random.sample(pool, k=min(n_tools, len(pool)))
         frames.append({
             "frame_index": i,
-            "timestamp_sec": round(i * 0.033, 3),  # ~30fps
+            "timestamp_sec": round(ts, 3),
             "tools_present": frame_tools,
             "phase": phase,
         })
@@ -64,7 +71,7 @@ def generate_frame_annotations(n_frames, phase):
 def generate_procedure():
     """Generate one synthetic surgical procedure document."""
     surgeon = random.choice(SURGEONS)
-    institution = random.choice(INSTITUTIONS)
+    institution = SURGEON_ASSIGNMENTS[surgeon]  # Use surgeon's assigned institution
     procedure_type = random.choice(PROCEDURE_TYPES)
     date = random_date()
 
@@ -81,21 +88,25 @@ def generate_procedure():
         "Opening": 0.1, "Approach": 0.2,
         "Resection": 0.4, "Hemostasis": 0.15, "Closure": 0.15
     }
-    total_frames = duration_minutes * 30  # ~30fps
+    total_frames = duration_minutes * 60 * 30  # seconds per minute * frames per second
 
     for phase, fraction in phase_durations.items():
         n_frames = int(total_frames * fraction)
+        phase_duration_sec = duration_minutes * 60 * fraction
         phases.append({
             "phase_name": phase,
             "duration_minutes": round(duration_minutes * fraction, 1),
             "frame_count": n_frames,
             "sample_frames": generate_frame_annotations(
-                min(n_frames, 50), phase  # store up to 50 sample frames per phase
+                min(n_frames, 50), phase, phase_duration_sec
             )
         })
 
     # Outcome
-    complication = random.choice(COMPLICATIONS)
+    complication = random.choices(
+        COMPLICATIONS,
+        weights=[12, 1, 1, 1]
+    )[0] # 80% no complication
     resection_extent = random.choices(
         ["gross_total", "near_total", "subtotal"],
         weights=[0.6, 0.25, 0.15]
